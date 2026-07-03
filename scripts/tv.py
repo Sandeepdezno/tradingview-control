@@ -113,6 +113,8 @@ def cmd_view(args) -> int:
             b.evaluate(widget.set_resolution(code))
             _wait_until(b, "resolution", code)
             time.sleep(1.0)  # let bars paint after both changes
+            b.fit_scale()    # auto-fit: JS setAutoScale won't repaint on TF switch
+            time.sleep(0.5)
             info = _read_info(b)
             print(f"symbol: {info['symbol']}  timeframe: {info['resolution']}")
             if args.screenshot:
@@ -213,6 +215,19 @@ def cmd_rm(args) -> int:
     return 0
 
 
+def cmd_fit(args) -> int:
+    try:
+        with Bridge(args.port) as b:
+            b.fit_scale()
+            print("price scale reset to auto-fit")
+            if args.screenshot:
+                print(f"screenshot: {b.screenshot(args.screenshot)}")
+    except BridgeError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_screenshot(args) -> int:
     try:
         with Bridge(args.port) as b:
@@ -282,6 +297,10 @@ def main() -> int:
     rm.add_argument("--all", action="store_true")
     rm.add_argument("--yes", action="store_true", help="confirm --all")
     rm.set_defaults(func=cmd_rm)
+
+    ft = sub.add_parser("fit", help="Reset price scale to auto-fit (axis double-click)")
+    ft.add_argument("--screenshot", metavar="PATH")
+    ft.set_defaults(func=cmd_fit)
 
     ss = sub.add_parser("screenshot", help="Capture the chart to a PNG")
     ss.add_argument("path")

@@ -170,6 +170,25 @@ class Bridge:
         out.write_bytes(base64.b64decode(data))
         return str(out)
 
+    def fit_scale(self) -> None:
+        """Double-click the price axis to reset the scale to auto-fit.
+
+        The JS priceScale().setAutoScale(true) reports success but does not
+        repaint after a timeframe switch; the axis double-click does. Coords are
+        derived from the live viewport so this survives window resizes.
+        """
+        size = self.evaluate(
+            "JSON.stringify({w:window.innerWidth, h:window.innerHeight})"
+        )
+        dims = json.loads(size)
+        x = dims["w"] - 45   # right price-axis gutter
+        y = dims["h"] // 2
+        for _ in range(2):
+            for typ in ("mousePressed", "mouseReleased"):
+                self._send("Input.dispatchMouseEvent",
+                           {"type": typ, "x": x, "y": y,
+                            "button": "left", "clickCount": 2})
+
     def press_keys(self, text: str, enter: bool = False) -> None:
         """Type text via Input.dispatchKeyEvent (fallback mode helper)."""
         for ch in text:

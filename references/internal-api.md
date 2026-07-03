@@ -65,6 +65,26 @@ and is the entrypoint we use.
   Calendar approximation for D/W/M; good for modest offsets, verify via screenshot.
 - Overrides that work: `linecolor`, `linewidth` (hex color, integer width).
 
+## Price-scale auto-fit (IMPORTANT for higher-TF screenshots)
+
+After a timeframe switch, the price axis keeps the previous viewport, so on a
+higher TF the candles overflow and render as giant slivers. Diagnosis:
+`priceScale().getVisiblePriceRange()` (data range) disagrees with the rendered
+axis, and:
+
+- `priceScale().setAutoScale(true)` / `setLocked(false)` / `setMode(0)` all
+  **report success but do NOT repaint**. `isAutoScale()` returns true while the
+  render stays wrong.
+- `priceScale().setVisiblePriceRange({from,to})` stores the value (read-back
+  confirms) but also **does not repaint**.
+- What works: a **double-click on the price axis** (CDP
+  `Input.dispatchMouseEvent`, `clickCount:2`, at `innerWidth-45, innerHeight/2`).
+  Implemented as `Bridge.fit_scale()` / `tv fit`; `tv view` auto-fits after a
+  switch.
+
+Useful adjacent method: `priceScale().coordinateToPrice(y)` — maps a pixel to a
+price (basis for keyboard-mode price↔pixel calibration in Phase 5).
+
 ## Re-discovery scan (paste into `tv eval` or bridge.evaluate)
 
 ```js
