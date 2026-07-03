@@ -215,6 +215,65 @@ def cmd_rm(args) -> int:
     return 0
 
 
+def cmd_selftest(args) -> int:
+    """Exercise the full path: connect, read, switch TF and back, draw+delete,
+    screenshot. Run after any TradingView update."""
+    steps = []
+
+    def ok(msg):
+        steps.append(f"  PASS  {msg}")
+
+    try:
+        with Bridge(args.port) as b:
+            title = b.evaluate("document.title")
+            ok(f"connect ({title[:40]}...)")
+
+            info0 = _read_info(b)
+            ok(f"read symbol/tf: {info0['symbol']} @ {info0['resolution']}")
+            orig_res = info0["resolution"]
+            probe_res = "60" if orig_res == "15" else "15"
+
+            b.evaluate(widget.set_resolution(probe_res))
+            if not _wait_until(b, "resolution", probe_res):
+                raise BridgeError(f"timeframe did not switch to {probe_res}")
+            ok(f"switch timeframe -> {probe_res}")
+
+            b.evaluate(widget.set_resolution(orig_res))
+            _wait_until(b, "resolution", orig_res)
+            ok(f"restore timeframe -> {orig_res}")
+
+            geom = json.loads(b.evaluate(widget.get_bar_geometry()))
+            pr = json.loads(b.evaluate(widget.get_visible_price_range()))
+            test_price = round((pr["from"] + pr["to"]) / 2, 2)  # mid of visible prices
+            pt = {"time": int(geom["lastBarTime"]), "price": test_price}
+            res = json.loads(b.evaluate(
+                widget.create_shape(pt, "horizontal_line",
+                                    {"linecolor": "#888888"}, "selftest")))
+            sid = res.get("id")
+            if not sid:
+                raise BridgeError("createShape returned no id")
+            ok(f"draw test shape ({sid})")
+
+            b.evaluate(widget.remove_entity(sid))
+            shapes = json.loads(b.evaluate(widget.get_all_shapes()))
+            if any(s.get("id") == sid for s in shapes):
+                raise BridgeError("test shape was not removed")
+            ok("remove test shape")
+
+            path = b.screenshot(args.screenshot or "/tmp/tv_selftest.png")
+            ok(f"screenshot -> {path}")
+
+            b.fit_scale()
+            ok("fit scale")
+    except BridgeError as e:
+        print("\n".join(steps))
+        print(f"  FAIL  {e}", file=sys.stderr)
+        return 1
+    print("\n".join(steps))
+    print("selftest: OK")
+    return 0
+
+
 def cmd_fit(args) -> int:
     try:
         with Bridge(args.port) as b:
@@ -297,6 +356,10 @@ def main() -> int:
     rm.add_argument("--all", action="store_true")
     rm.add_argument("--yes", action="store_true", help="confirm --all")
     rm.set_defaults(func=cmd_rm)
+
+    st = sub.add_parser("selftest", help="End-to-end health check (run after TV updates)")
+    st.add_argument("--screenshot", metavar="PATH")
+    st.set_defaults(func=cmd_selftest)
 
     ft = sub.add_parser("fit", help="Reset price scale to auto-fit (axis double-click)")
     ft.add_argument("--screenshot", metavar="PATH")

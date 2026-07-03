@@ -56,6 +56,10 @@ def get_visible_range() -> str:
     return _wrap("var ch=__tvResolveChart(); return JSON.stringify(ch.getVisibleRange());")
 
 
+def get_visible_price_range() -> str:
+    return _wrap("var ch=__tvResolveChart(); return JSON.stringify(ch.getVisiblePriceRange());")
+
+
 def get_all_shapes() -> str:
     return _wrap("var ch=__tvResolveChart(); return JSON.stringify(ch.getAllShapes());")
 
