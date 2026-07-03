@@ -11,6 +11,19 @@ from __future__ import annotations
 
 import json
 
+# Human aliases → TradingView resolution codes.
+INTERVAL_ALIASES = {
+    "1m": "1", "3m": "3", "5m": "5", "15m": "15", "30m": "30",
+    "45m": "45", "1h": "60", "2h": "120", "3h": "180", "4h": "240",
+    "1d": "1D", "d": "1D", "1w": "1W", "w": "1W", "1mo": "1M", "m": "1M",
+}
+
+
+def normalize_interval(value: str) -> str:
+    """Map a human alias (15m, 1h, 1D) to a TradingView code; pass through codes."""
+    v = value.strip()
+    return INTERVAL_ALIASES.get(v.lower(), v)
+
 # The single resolver. Returns the active chart object, or throws a clear error.
 RESOLVER = r"""
 function __tvResolveChart(){
