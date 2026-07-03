@@ -51,6 +51,20 @@ objects with `.subscribe(obj, fn)`. For CDP simplicity we prefer polling
 Only `_activateChart` is enumerable as a function; `activeChart()` is present
 and is the entrypoint we use.
 
+## Drawing gotchas (verified 2026-07-03)
+
+- `createShape` / `createMultipointShape` return a **Promise** that resolves to
+  the shape id (not the id directly). widget.py wraps with
+  `Promise.resolve(...).then(id => ...)` and relies on CDP `awaitPromise`.
+- `horizontal_line` still requires a **`time`** anchor in the point, not just
+  `price`. We anchor it to `getVisibleBarsRange().to` (last real bar).
+- `getVisibleRange().to` is the **future-padded right edge** (empty area); using
+  it as a bar-0 anchor puts shapes off-screen to the right. Use
+  **`getVisibleBarsRange()`** which returns first/last REAL bar **times**.
+- Bar-relative offsets: `time = lastBarTime + offset * resolution_seconds(res)`.
+  Calendar approximation for D/W/M; good for modest offsets, verify via screenshot.
+- Overrides that work: `linecolor`, `linewidth` (hex color, integer width).
+
 ## Re-discovery scan (paste into `tv eval` or bridge.evaluate)
 
 ```js

@@ -123,6 +123,96 @@ def cmd_view(args) -> int:
     return 0
 
 
+def _resolve_point(spec: str, geom: dict) -> dict:
+    """Parse 'time,price' into {time,price}. time >= 1e8 = absolute unix seconds;
+    otherwise it's a bar offset (negative = bars back from the last visible bar)."""
+    try:
+        t_str, p_str = spec.split(",")
+        t_val, price = float(t_str), float(p_str)
+    except ValueError:
+        raise BridgeError(f"Bad point {spec!r}; expected 'time,price' e.g. '-50,24100'")
+    if abs(t_val) >= 1e8:
+        time_s = int(t_val)  # absolute unix seconds
+    else:
+        sec_per_bar = widget.resolution_seconds(geom["resolution"])
+        # offset from the LAST REAL bar (negative = bars back)
+        time_s = int(geom["lastBarTime"] + t_val * sec_per_bar)
+    return {"time": time_s, "price": price}
+
+
+def _overrides(args) -> dict:
+    ov = {}
+    if getattr(args, "color", None):
+        ov["linecolor"] = args.color
+    if getattr(args, "width", None):
+        ov["linewidth"] = args.width
+    return ov
+
+
+def cmd_draw(args) -> int:
+    try:
+        with Bridge(args.port) as b:
+            geom = json.loads(b.evaluate(widget.get_bar_geometry()))
+            ov = _overrides(args)
+            text = getattr(args, "text", None)
+            if args.kind == "hline":
+                # horizontal_line still needs a time anchor; use the right edge.
+                pt = {"time": int(geom["lastBarTime"]), "price": args.price}
+                js = widget.create_shape(pt, "horizontal_line", ov or None, text)
+            elif args.kind == "text":
+                pt = _resolve_point(args.at, geom)
+                js = widget.create_shape(pt, "text", ov or None, text or "")
+            else:
+                p1 = _resolve_point(args.p1, geom)
+                p2 = _resolve_point(args.p2, geom)
+                shape = {"trend": "trend_line", "rect": "rectangle",
+                         "fib": "fib_retracement"}[args.kind]
+                js = widget.create_multipoint_shape([p1, p2], shape, ov or None, text)
+            res = json.loads(b.evaluate(js))
+            print(f"shape id: {res['id']}")
+            if args.screenshot:
+                print(f"screenshot: {b.screenshot(args.screenshot)}")
+    except BridgeError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_shapes(args) -> int:
+    try:
+        with Bridge(args.port) as b:
+            shapes = json.loads(b.evaluate(widget.get_all_shapes()))
+            if not shapes:
+                print("(no shapes)")
+            for s in shapes:
+                print(f"  {s.get('id')}  {s.get('name')}")
+    except BridgeError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_rm(args) -> int:
+    try:
+        with Bridge(args.port) as b:
+            if args.all:
+                if not args.yes:
+                    print("Refusing to remove ALL shapes without --yes", file=sys.stderr)
+                    return 2
+                b.evaluate(widget.remove_all_shapes())
+                print("removed: all shapes")
+            elif args.id:
+                b.evaluate(widget.remove_entity(args.id))
+                print(f"removed: {args.id}")
+            else:
+                print("Specify a shape id or --all", file=sys.stderr)
+                return 2
+    except BridgeError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_screenshot(args) -> int:
     try:
         with Bridge(args.port) as b:
@@ -158,6 +248,40 @@ def main() -> int:
     vw.add_argument("interval")
     vw.add_argument("--screenshot", metavar="PATH")
     vw.set_defaults(func=cmd_view)
+
+    # draw <kind> ...
+    dr = sub.add_parser("draw", help="Draw a shape on the chart")
+    drsub = dr.add_subparsers(dest="kind", required=True)
+
+    def _common(p):
+        p.add_argument("--color")
+        p.add_argument("--width", type=int)
+        p.add_argument("--text")
+        p.add_argument("--screenshot", metavar="PATH")
+        p.set_defaults(func=cmd_draw)
+
+    h = drsub.add_parser("hline", help="Horizontal line at a price")
+    h.add_argument("--price", type=float, required=True)
+    _common(h)
+
+    for kind in ("trend", "rect", "fib"):
+        k = drsub.add_parser(kind, help=f"{kind} between two points")
+        k.add_argument("--p1", required=True, help="time,price (time>=1e8 abs, else bars back)")
+        k.add_argument("--p2", required=True)
+        _common(k)
+
+    tx = drsub.add_parser("text", help="Text label at a point")
+    tx.add_argument("--at", required=True, help="time,price")
+    _common(tx)
+
+    sh = sub.add_parser("shapes", help="List all shape ids + types")
+    sh.set_defaults(func=cmd_shapes)
+
+    rm = sub.add_parser("rm", help="Remove a shape by id, or --all")
+    rm.add_argument("id", nargs="?")
+    rm.add_argument("--all", action="store_true")
+    rm.add_argument("--yes", action="store_true", help="confirm --all")
+    rm.set_defaults(func=cmd_rm)
 
     ss = sub.add_parser("screenshot", help="Capture the chart to a PNG")
     ss.add_argument("path")

@@ -60,6 +60,30 @@ def get_all_shapes() -> str:
     return _wrap("var ch=__tvResolveChart(); return JSON.stringify(ch.getAllShapes());")
 
 
+def get_bar_geometry() -> str:
+    """Return anchor info for resolving bar offsets to times.
+
+    getVisibleBarsRange() gives the first/last REAL bar times (unlike
+    getVisibleRange().to, which is the future-padded right edge). We anchor bar
+    offsets to `lastBarTime` and derive seconds-per-bar from the resolution.
+    """
+    return _wrap(
+        "var ch=__tvResolveChart();"
+        "var b=ch.getVisibleBarsRange();"
+        "return JSON.stringify({firstBarTime:b.from, lastBarTime:b.to,"
+        " resolution:ch.resolution()});"
+    )
+
+
+# Resolution code -> seconds per bar (calendar approximation for D/W/M).
+def resolution_seconds(res: str) -> int:
+    r = res.strip().upper()
+    unit = {"S": 1, "D": 86400, "W": 604800, "M": 2592000}
+    if r and r[-1] in unit:
+        return int(r[:-1] or 1) * unit[r[-1]]
+    return int(r) * 60  # plain number = minutes
+
+
 # -- symbol / timeframe (async → Promise) -----------------------------------
 
 def set_symbol(symbol: str) -> str:
@@ -92,8 +116,8 @@ def create_shape(point: dict, shape: str, overrides: dict | None = None,
         opts["text"] = text
     return _wrap(
         f"var ch=__tvResolveChart();"
-        f"var id=ch.createShape({json.dumps(point)}, {json.dumps(opts)});"
-        f"return JSON.stringify({{id:id}});"
+        f"return Promise.resolve(ch.createShape({json.dumps(point)}, {json.dumps(opts)}))"
+        f".then(function(id){{ return JSON.stringify({{id:id}}); }});"
     )
 
 
@@ -108,8 +132,8 @@ def create_multipoint_shape(points: list[dict], shape: str,
         opts["text"] = text
     return _wrap(
         f"var ch=__tvResolveChart();"
-        f"var id=ch.createMultipointShape({json.dumps(points)}, {json.dumps(opts)});"
-        f"return JSON.stringify({{id:id}});"
+        f"return Promise.resolve(ch.createMultipointShape({json.dumps(points)}, {json.dumps(opts)}))"
+        f".then(function(id){{ return JSON.stringify({{id:id}}); }});"
     )
 
 
