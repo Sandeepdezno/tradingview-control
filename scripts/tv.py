@@ -14,6 +14,7 @@ import json
 
 from bridge import Bridge, BridgeError, DEFAULT_PORT, list_targets
 import widget
+import keyboard
 
 
 def cmd_status(args) -> int:
@@ -58,25 +59,51 @@ def _read_info(b) -> dict:
     return json.loads(b.evaluate(widget.get_info()))
 
 
+def _safe_info(b) -> dict:
+    """Read symbol/tf, or {} if the widget API is unavailable (keyboard mode)."""
+    try:
+        return _read_info(b)
+    except BridgeError:
+        return {}
+
+
 def _wait_until(b, key: str, want: str, timeout: float = 10.0) -> bool:
-    """Poll active chart until info[key] == want (case-insensitive), or timeout."""
+    """Poll active chart until info[key] == want (case-insensitive), or timeout.
+    Returns False if the widget API can't be read (e.g. keyboard fallback)."""
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if str(_read_info(b).get(key, "")).lower() == want.lower():
+        info = _safe_info(b)
+        if not info:
+            return False  # widget unreadable; caller relies on fallback's own waits
+        if str(info.get(key, "")).lower() == want.lower():
             return True
         time.sleep(0.25)
     return False
 
 
+def _widget_or_keyboard(b, widget_js, kb_fn, kb_arg) -> None:
+    """Run a widget-API call; on 'widget not found' retry once via keyboard."""
+    try:
+        b.evaluate(widget_js)
+    except BridgeError as e:
+        if "widget not found" not in str(e):
+            raise
+        print(f"WARNING: widget API unavailable, using keyboard fallback ({e})",
+              file=sys.stderr)
+        kb_fn(b, kb_arg)
+
+
 def cmd_symbol(args) -> int:
     try:
         with Bridge(args.port) as b:
-            b.evaluate(widget.set_symbol(args.symbol))
+            _widget_or_keyboard(b, widget.set_symbol(args.symbol),
+                                keyboard.set_symbol_kb, args.symbol)
             ok = _wait_until(b, "symbol", args.symbol)
-            cur = _read_info(b)["symbol"]
+            cur = _safe_info(b).get("symbol", "(unreadable - fallback mode)")
             if not ok:
                 print(f"WARNING: symbol is {cur!r}, expected {args.symbol!r} "
-                      f"(may differ in exchange prefix)", file=sys.stderr)
+                      f"(may differ in exchange prefix, or fallback mode)",
+                      file=sys.stderr)
             print(f"symbol: {cur}")
             if args.screenshot:
                 print(f"screenshot: {b.screenshot(args.screenshot)}")
@@ -90,11 +117,13 @@ def cmd_interval(args) -> int:
     code = widget.normalize_interval(args.interval)
     try:
         with Bridge(args.port) as b:
-            b.evaluate(widget.set_resolution(code))
+            _widget_or_keyboard(b, widget.set_resolution(code),
+                                keyboard.set_interval_kb, code)
             ok = _wait_until(b, "resolution", code)
-            cur = _read_info(b)["resolution"]
+            cur = _safe_info(b).get("resolution", "(unreadable - fallback mode)")
             if not ok:
-                print(f"WARNING: timeframe is {cur!r}, expected {code!r}", file=sys.stderr)
+                print(f"WARNING: timeframe is {cur!r}, expected {code!r} "
+                      f"(or fallback mode)", file=sys.stderr)
             print(f"timeframe: {cur}  (from {args.interval!r})")
             if args.screenshot:
                 print(f"screenshot: {b.screenshot(args.screenshot)}")

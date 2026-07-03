@@ -107,6 +107,14 @@ chart still looks wrong run `tv fit`. (Root cause + details in
 `references/internal-api.md` — the JS auto-scale call doesn't repaint; only an
 axis double-click does.)
 
+## Keyboard fallback (automatic)
+
+If the widget API is ever unavailable ("widget not found"), `tv symbol` and
+`tv interval` automatically retry once via keyboard (type-to-search / type-
+interval), printing a WARNING. In fallback mode the widget-based verification
+can't read back, so confirm with a screenshot instead. Drawings have no keyboard
+fallback — they rely on the widget API. Details: `references/hotkeys.md`.
+
 ## When something breaks
 
 - `tv selftest` isolates which step fails (connect / read / switch / draw /
