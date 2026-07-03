@@ -9,7 +9,10 @@ from __future__ import annotations
 import argparse
 import sys
 
+import json
+
 from bridge import Bridge, BridgeError, DEFAULT_PORT, list_targets
+import widget
 
 
 def cmd_status(args) -> int:
@@ -38,6 +41,18 @@ def cmd_connect(args) -> int:
     return 0
 
 
+def cmd_info(args) -> int:
+    try:
+        with Bridge(args.port) as b:
+            info = json.loads(b.evaluate(widget.get_info()))
+            print(f"symbol: {info['symbol']}")
+            print(f"timeframe: {info['resolution']}")
+    except BridgeError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_screenshot(args) -> int:
     try:
         with Bridge(args.port) as b:
@@ -56,6 +71,7 @@ def main() -> int:
 
     sub.add_parser("status", help="Show CDP endpoint + page targets").set_defaults(func=cmd_status)
     sub.add_parser("connect", help="Connect and print the chart page title").set_defaults(func=cmd_connect)
+    sub.add_parser("info", help="Print active chart symbol + timeframe").set_defaults(func=cmd_info)
 
     ss = sub.add_parser("screenshot", help="Capture the chart to a PNG")
     ss.add_argument("path")

@@ -1,0 +1,66 @@
+# TradingView Desktop — Internal Widget API
+
+Discovered empirically on 2026-07-03, TradingView Desktop (macOS), chart page
+`https://in.tradingview.com/chart/*`. If a TradingView update breaks the skill,
+re-run the discovery scan (see bottom) and update these paths.
+
+## Widget resolver
+
+The widget object is the global **`window.TradingViewApi`** (an object). The
+active chart is obtained via `TradingViewApi.activeChart()`. All chart methods
+live on the active-chart object's prototype.
+
+**Single source of truth:** `widget.py` injects one JS resolver,
+`__tvResolveChart()`, which returns `activeChart()`. Every wrapped call goes
+through it, so a future rename is a one-line fix here + in `widget.py`.
+
+Fallback globals seen (not currently needed): `_exposed_chartWidgetCollection`,
+`ChartApiInstance`, `widgetbar`.
+
+## Verified method set on `activeChart()`
+
+| Purpose | Method | Notes |
+|---|---|---|
+| Read symbol | `symbol()` | e.g. `"NSE:NIFTY"` |
+| Read timeframe | `resolution()` | e.g. `"5"`, `"1D"` |
+| Set symbol | `setSymbol(sym, cb?)` | async; use `onSymbolChanged` or poll |
+| Set timeframe | `setResolution(res, cb?)` | async; codes `1/5/15/60/240/1D/1W` |
+| Set chart type | `setChartType(n)` | candles/bars/line etc. |
+| One-point shape | `createShape({time,price}, opts)` | e.g. `horizontal_line` |
+| Multi-point shape | `createMultipointShape([p1,p2], opts)` | trend_line, rectangle, fib_retracement |
+| Anchored shape | `createAnchoredShape(...)` | pixel/relative anchors |
+| Get one shape | `getShapeById(id)` | |
+| List shapes | `getAllShapes()` | `[{id, name}, ...]` |
+| Remove one | `removeEntity(id)` | |
+| Remove all | `removeAllShapes()` | |
+| Visible time range | `getVisibleRange()` | `{from, to}` unix seconds |
+| Visible bars range | `getVisibleBarsRange()` | bar indices |
+| Visible price range | `getVisiblePriceRange()` | `{from, to}` |
+| Series data export | `exportData(opts?)` | OHLC rows |
+| Series object | `getSeries()` | |
+
+## Event subscriptions (for wait-until-loaded)
+
+`onSymbolChanged()`, `onIntervalChanged()`, `onDataLoaded()`, `dataReady(cb)`,
+`whenChartReady(cb)`, `onVisibleRangeChanged()`. These return subscription
+objects with `.subscribe(obj, fn)`. For CDP simplicity we prefer polling
+`symbol()` / `resolution()` until they match, with a timeout.
+
+## `TradingViewApi` top-level
+
+Only `_activateChart` is enumerable as a function; `activeChart()` is present
+and is the entrypoint we use.
+
+## Re-discovery scan (paste into `tv eval` or bridge.evaluate)
+
+```js
+(function(){
+  var out={};
+  out.matchingKeys=Object.keys(window).filter(k=>/chart|tv|widget/i.test(k));
+  var api=window.TradingViewApi;
+  out.hasApi=typeof api;
+  try{var ch=api.activeChart();out.symbol=ch.symbol();out.res=ch.resolution();
+    out.methods=Object.getOwnPropertyNames(Object.getPrototypeOf(ch));}catch(e){out.err=e.message;}
+  return JSON.stringify(out);
+})()
+```
